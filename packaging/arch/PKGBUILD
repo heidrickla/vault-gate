@@ -1,0 +1,61 @@
+# Maintainer: vault-gate contributors
+#
+# vault-gate for Arch Linux. Build with makepkg -si; then run sudo vault-gate setup.
+#
+# The package owns the binary, the unit file, the docs and the proxy examples. `vault-gate setup`
+# owns the service account, /etc/vault-gate, /var/lib/vault-gate, the drop-ins and the sudo rule.
+# To build an unreleased tree, put `git archive --prefix=vault-gate-$pkgver/ -o vault-gate-$pkgver.tar.gz HEAD`
+# next to this file: makepkg uses a source file that is already there instead of downloading it.
+pkgname=vault-gate
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="A person approves what automated clients do with a Vaultwarden or Bitwarden vault"
+arch=('x86_64' 'aarch64')
+url="https://github.com/heidrickla/vault-gate"
+license=('MIT')
+depends=('glibc' 'sudo' 'systemd')
+makedepends=('cargo')
+install=$pkgname.install
+# makepkg's default -flto turns the C objects of aws-lc-sys and the vendored OpenSSL into GCC
+# bytecode that rust's linker cannot read (undefined aws_lc symbols at link time).
+options=('!lto' '!debug')
+optdepends=('bitwarden-cli: the bw backend for Vaultwarden or Bitwarden'
+            'bws: the Bitwarden Secrets Manager backend')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+# SKIP only until the first release exists: there is no tagged archive yet to take a digest from, and
+# this file does not invent one. When v$pkgver is released, run updpkgsums, check the digest against
+# the one on the release page, and commit it; a package built with SKIP has not verified its source.
+# Building from a local `git archive` (see above) is a build of a tree you already trust.
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release -p vault-gate
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen -p vault-gate
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 target/release/vault-gate "$pkgdir/usr/bin/vault-gate"
+    install -Dm644 deploy/vault-gate.service "$pkgdir/usr/lib/systemd/system/vault-gate.service"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    for doc in README.md docs/{SETUP,HARDENING,DESIGN,API,AUTH,NOTIFICATIONS,ROOT-RUNS,SECRETS,TLS-AND-DNS}.md; do
+        install -Dm644 "$doc" "$pkgdir/usr/share/doc/$pkgname/$(basename "$doc")"
+    done
+    install -Dm644 deploy/caddy/Caddyfile "$pkgdir/usr/share/$pkgname/examples/caddy/Caddyfile"
+    install -Dm644 deploy/nginx/vault-gate.conf "$pkgdir/usr/share/$pkgname/examples/nginx/vault-gate.conf"
+    install -Dm644 deploy/traefik/vault-gate.yml "$pkgdir/usr/share/$pkgname/examples/traefik/vault-gate.yml"
+}

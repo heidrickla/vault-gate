@@ -1,0 +1,21 @@
+[package]
+name = "gate-notify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gate-core.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+hmac = "0.12"
+httpdate = "1"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls", "aws-lc-rs", "webpki-roots"] }
+
+[dev-dependencies]
+tiny_http = "0.12"
+base64 = "0.22"
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }

@@ -1,0 +1,6 @@
+target/
+.git/
+.claude/
+.github/
+dist/
+deploy/vault-gate/

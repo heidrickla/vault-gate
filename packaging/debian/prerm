@@ -1,0 +1,15 @@
+#!/bin/sh
+# Remove (not upgrade) stops the service and takes away what points at the binary: the root
+# helper's sudo rule and its link. The configuration and the state stay.
+set -e
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl stop vault-gate.service >/dev/null 2>&1 || true
+        systemctl disable vault-gate.service >/dev/null 2>&1 || true
+    fi
+    rm -f /etc/sudoers.d/vault-gate
+    if [ -L /usr/local/sbin/vault-gate-root ]; then
+        rm -f /usr/local/sbin/vault-gate-root
+    fi
+fi
+exit 0

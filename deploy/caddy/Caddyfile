@@ -1,0 +1,22 @@
+# vault-gate behind Caddy. Caddy obtains and renews the certificate; vault-gate listens on plain
+# HTTP on localhost. In /etc/vault-gate/config.toml:
+#   [server]
+#   listen = ["127.0.0.1:8443"]
+#   public_url = "https://gate.example.com"
+#   trusted_proxy = "127.0.0.1"
+#   [tls]
+#   source = "proxy"
+# Caddy replaces X-Forwarded-For with the real client address, which vault-gate trusts only
+# from trusted_proxy.
+
+gate.example.com {
+	request_body {
+		max_size 17MB
+	}
+	reverse_proxy 127.0.0.1:8443 {
+		# Results are long-polled for up to 300 seconds.
+		transport http {
+			read_timeout 320s
+		}
+	}
+}

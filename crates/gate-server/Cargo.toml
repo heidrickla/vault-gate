@@ -1,0 +1,28 @@
+[package]
+name = "gate-server"
+description = "vault-gate's HTTP server: the client API, the approval pages, enrollment links, the setup page and the client registry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gate-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "query", "form"] }
+axum-server = { version = "0.8.0", features = ["tls-rustls-no-provider"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std"] }
+tokio-rustls = { version = "0.26.6", default-features = false }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+base64 = "0.22.1"
+subtle = "2.6.1"
+
+[dev-dependencies]
+gate-core = { workspace = true, features = ["test-faults"] }
+tempfile.workspace = true
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }

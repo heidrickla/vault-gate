@@ -1,0 +1,32 @@
+# vault-gate behind Traefik, as a file-provider dynamic configuration. Traefik terminates TLS
+# with its own certificate resolver; vault-gate listens on plain HTTP on localhost.
+# In /etc/vault-gate/config.toml:
+#   [server]
+#   listen = ["127.0.0.1:8443"]
+#   public_url = "https://gate.example.com"
+#   trusted_proxy = "127.0.0.1"
+#   [tls]
+#   source = "proxy"
+# Traefik sets X-Forwarded-For to the client address unless the entry point trusts forwarded
+# headers from further up; leave forwardedHeaders.trustedIPs unset on the entry point.
+
+http:
+  routers:
+    vault-gate:
+      rule: "Host(`gate.example.com`)"
+      entryPoints:
+        - websecure
+      service: vault-gate
+      tls:
+        certResolver: letsencrypt
+  services:
+    vault-gate:
+      loadBalancer:
+        serversTransport: vault-gate
+        servers:
+          - url: "http://127.0.0.1:8443"
+  serversTransports:
+    vault-gate:
+      # Results are long-polled for up to 300 seconds.
+      forwardingTimeouts:
+        responseHeaderTimeout: 320s

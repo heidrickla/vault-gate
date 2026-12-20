@@ -1,0 +1,25 @@
+[package]
+name = "gate-auth"
+description = "vault-gate's approver authentication methods (click, password, TOTP, passkey, ssh-sign) and the approver store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gate-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+rand.workspace = true
+argon2 = "0.5.3"
+hmac = "0.12.1"
+sha1 = "0.10.6"
+data-encoding = "2.11.0"
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
+ssh-key = { version = "0.7.1", features = ["ed25519", "p256"] }
+webauthn-rs = { version = "0.5.5", features = ["danger-allow-state-serialisation"] }
+openssl = { version = "0.10.80", features = ["vendored"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }

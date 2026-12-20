@@ -1,0 +1,44 @@
+# vault-gate's service. `sudo vault-gate setup` installs it and adds drop-ins in
+# /etc/systemd/system/vault-gate.service.d/ for the unlock credential and, only when root runs
+# are on, for the root helper. `vault-gate doctor` checks the sandbox lines below.
+
+[Unit]
+Description=vault-gate approval proxy for a Vaultwarden or Bitwarden vault
+Documentation=file:/usr/share/doc/vault-gate/SETUP.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vault-gate
+Group=vault-gate
+ExecStart=/usr/bin/vault-gate serve
+Restart=on-failure
+RestartSec=5s
+UMask=0027
+
+# The sandbox. Root runs lift NoNewPrivileges in a drop-in so sudo can start the root helper.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vault-gate
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

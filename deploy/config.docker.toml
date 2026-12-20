@@ -1,0 +1,30 @@
+# vault-gate configuration for deploy/docker-compose.yml. Copy it to
+# deploy/vault-gate/config.toml and change the marked values.
+
+[server]
+listen = ["0.0.0.0:8443"]
+# CHANGE: the address approvers open, with the published port.
+public_url = "https://gate.example.com:8443"
+
+[tls]
+# vault-gate's own CA; its fingerprint is in `docker compose logs vault-gate`.
+source = "self-signed"
+
+[secrets]
+backend = "bw"
+# The Bitwarden CLI refuses a plain http:// address, so this is the https address of your
+# Vaultwarden (the compose file's vaultwarden service, behind your reverse proxy), not
+# http://vaultwarden on the compose network. For a private CA, mount its certificate into the
+# container and set ca_file = "/etc/vault-gate/vault-ca.crt".
+server_url = "https://vault.example.com"
+# CHANGE: the account made for vault-gate in Vaultwarden.
+account = "gate@example.com"
+unlock = "file:/run/secrets/vault_unlock"
+
+[clients]
+# Inside a container, "localhost" is the container itself, so clients use tokens.
+localhost_open = false
+token = true
+
+[service]
+user = "vault-gate"

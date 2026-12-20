@@ -1,0 +1,18 @@
+#!/bin/sh
+# The package owns the binary, the unit file, the docs and the proxy examples. `vault-gate setup`
+# owns the service account, /etc/vault-gate, /var/lib/vault-gate, the drop-ins and the sudo rule,
+# so this script creates none of them and is the same whether setup has run or not.
+set -e
+if [ "$1" = configure ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        # An upgrade restarts a service that is running; it never starts or enables one.
+        if [ -n "${2:-}" ] && systemctl is-active --quiet vault-gate.service 2>/dev/null; then
+            systemctl restart vault-gate.service >/dev/null 2>&1 || true
+        fi
+    fi
+    if [ -z "${2:-}" ] && [ ! -e /etc/vault-gate/config.toml ]; then
+        echo "vault-gate is installed. Set it up with: sudo vault-gate setup"
+    fi
+fi
+exit 0

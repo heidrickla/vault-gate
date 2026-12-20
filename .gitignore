@@ -1,0 +1,8 @@
+target/
+.claude/
+AGENTS.md
+CLAUDE.md
+CONTRIBUTING.md
+.cursorrules
+dev/*.local
+deploy/vault-gate/

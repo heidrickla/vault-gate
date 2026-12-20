@@ -1,0 +1,30 @@
+# Setup, not the package, creates the service account, /etc/vault-gate, /var/lib/vault-gate, the
+# drop-ins and the sudo rule. pacman never deletes /etc/vault-gate or /var/lib/vault-gate.
+
+post_install() {
+    echo "vault-gate is installed. Set it up with: sudo vault-gate setup"
+}
+
+post_upgrade() {
+    # A running service keeps the old binary until it restarts; it is restarted, never started.
+    if [ -d /run/systemd/system ] && systemctl is-active --quiet vault-gate.service 2>/dev/null; then
+        systemctl restart vault-gate.service >/dev/null 2>&1 || true
+    fi
+}
+
+pre_remove() {
+    if [ -d /run/systemd/system ]; then
+        systemctl stop vault-gate.service >/dev/null 2>&1 || true
+        systemctl disable vault-gate.service >/dev/null 2>&1 || true
+    fi
+    # What points at the binary goes with it; the configuration and the state stay.
+    rm -f /etc/sudoers.d/vault-gate
+    if [ -L /usr/local/sbin/vault-gate-root ]; then
+        rm -f /usr/local/sbin/vault-gate-root
+    fi
+}
+
+post_remove() {
+    echo "vault-gate's configuration (/etc/vault-gate) and state (/var/lib/vault-gate) were kept."
+    echo "To delete them and the account: sudo rm -rf /etc/vault-gate /var/lib/vault-gate /etc/systemd/system/vault-gate.service.d && sudo userdel vault-gate"
+}

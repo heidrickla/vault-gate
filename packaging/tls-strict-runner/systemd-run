@@ -1,0 +1,14 @@
+#!/bin/sh
+# A stand-in for systemd-run in the strict TLS test's container, which has no systemd. Before a
+# change, setup and tighten ask the service account whether it can open each file the service
+# opens, in a transient unit with the service's sandbox (docs/SETUP.md, "Files the service
+# opens"). In this container vault-gate serve runs as root with no sandbox, so the stand-in runs
+# the probe's command as root without the unit's properties: what that service would see. The
+# sandbox itself is not what this test covers.
+while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+if [ "$#" -eq 0 ]; then
+  echo "systemd-run stand-in: no -- before the command" >&2
+  exit 2
+fi
+shift
+exec "$@"

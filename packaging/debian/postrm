@@ -1,0 +1,39 @@
+#!/bin/sh
+# Remove keeps /etc/vault-gate (configuration, the vault's unlock secret, certificates) and
+# /var/lib/vault-gate (approver and client credentials, the request store, the audit log), the
+# vault-gate account and the drop-ins setup wrote. Purge deletes all of them.
+set -e
+reload() {
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+}
+case "$1" in
+    remove)
+        reload
+        ;;
+    purge)
+        rm -f /etc/sudoers.d/vault-gate
+        if [ -L /usr/local/sbin/vault-gate-root ]; then
+            rm -f /usr/local/sbin/vault-gate-root
+        fi
+        rm -rf /etc/systemd/system/vault-gate.service.d
+        rm -f /etc/systemd/system/vault-gate.service
+        # Setup's `tighten audit` makes the log and its head append-only, which even root cannot
+        # delete.
+        for f in /var/lib/vault-gate/audit.log /var/lib/vault-gate/audit.log.head; do
+            if [ -e "$f" ] && command -v chattr >/dev/null 2>&1; then
+                chattr -a "$f" >/dev/null 2>&1 || true
+            fi
+        done
+        rm -rf /etc/vault-gate /var/lib/vault-gate
+        reload
+        if getent passwd vault-gate >/dev/null 2>&1; then
+            userdel vault-gate >/dev/null 2>&1 || true
+        fi
+        if getent group vault-gate >/dev/null 2>&1; then
+            groupdel vault-gate >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+exit 0

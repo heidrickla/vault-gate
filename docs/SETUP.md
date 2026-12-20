@@ -47,7 +47,7 @@ makepkg -si
 sudo vault-gate setup
 ```
 
-`makepkg` downloads the source tarball of the release tag named in the `PKGBUILD` and runs the tests. To build a tree that has no release yet, put `git archive --prefix=vault-gate-<version>/ -o packaging/arch/vault-gate-<version>.tar.gz HEAD` next to the `PKGBUILD` first; `makepkg` uses a source file that is already there. Until the first release exists the `PKGBUILD` carries `sha256sums=('SKIP')`, so the package does not verify its source archive; once v0.1.0 is released the digest is filled in with `updpkgsums` and checked against the release page.
+`makepkg` downloads the source tarball of the release tag named in the `PKGBUILD` and runs the tests. To build a tree that has no release yet, put `git archive --prefix=vault-gate-<version>/ -o packaging/arch/vault-gate-<version>.tar.gz HEAD` next to the `PKGBUILD` first; `makepkg` uses a source file that is already there, and `makepkg --skipchecksums` builds it, since its bytes differ from the release archive whose digest the `PKGBUILD` carries.
 
 A package owns the binary, the unit file (`/usr/lib/systemd/system/vault-gate.service`), the documentation in `/usr/share/doc/vault-gate/` and the proxy examples in `/usr/share/vault-gate/examples/`. It does not create the `vault-gate` account, `/etc/vault-gate`, `/var/lib/vault-gate`, the unit's drop-ins or the sudo rule: `sudo vault-gate setup` does, and it leaves the packaged unit as it is. Installing leaves the service off and disabled; upgrading restarts a service that is running and never starts or enables one. See [Remove vault-gate](#remove-vault-gate) for what removing does.
 

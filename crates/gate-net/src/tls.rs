@@ -976,6 +976,47 @@ mod tests {
         assert_eq!(std::fs::read(tdir.join("server.pem")).unwrap(), before);
     }
 
+    /// `crate::crypto()` is also what the outgoing connections use, so the order holds for them.
+    #[test]
+    fn hybrid_key_exchange_comes_first_and_classical_peers_still_connect() {
+        use rustls::NamedGroup;
+        use rustls::crypto::{SupportedKxGroup, aws_lc_rs::kx_group};
+        let d = tempfile::tempdir().unwrap();
+        let tls = Tls::start(&cfg(d.path()), None, None).unwrap();
+        let server = tls.server_config().unwrap();
+        let groups = &server.crypto_provider().kx_groups;
+        assert_eq!(groups[0].name(), NamedGroup::X25519MLKEM768);
+        assert!(groups.iter().any(|g| g.name() == NamedGroup::X25519));
+
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add_parsable_certificates(
+            certs::parse_chain(tls.ca_pem().unwrap().as_bytes()).unwrap(),
+        );
+        let negotiated = |kx: Vec<&'static dyn SupportedKxGroup>, versions| {
+            let mut provider = crate::crypto().as_ref().clone();
+            provider.kx_groups = kx;
+            let client = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+                .with_protocol_versions(versions)
+                .unwrap()
+                .with_root_certificates(roots.clone())
+                .with_no_client_auth();
+            let (s, _) = handshake(server.clone(), Arc::new(client), "gate.example.com").unwrap();
+            s.negotiated_key_exchange_group().unwrap().name()
+        };
+        let tls13: &[_] = &[&rustls::version::TLS13];
+        let tls12: &[_] = &[&rustls::version::TLS12];
+        let ours = crate::crypto().kx_groups.clone();
+        assert_eq!(negotiated(ours, tls13), NamedGroup::X25519MLKEM768);
+        assert_eq!(
+            negotiated(vec![kx_group::X25519], tls13),
+            NamedGroup::X25519
+        );
+        assert_eq!(
+            negotiated(vec![kx_group::X25519], tls12),
+            NamedGroup::X25519
+        );
+    }
+
     #[test]
     fn self_signed_reissues_before_expiry_and_on_new_names() {
         let d = tempfile::tempdir().unwrap();

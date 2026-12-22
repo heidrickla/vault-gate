@@ -4,6 +4,8 @@ Approvers open vault-gate's approval page in a browser, and passkeys only work o
 
 Everything here is set in `/etc/vault-gate/config.toml`. Credentials are never written in that file: each one is a reference to an item in the secret store (`{ item = "...", field = "password" }`), so a DNS token is itself behind vault-gate. `vault-gate doctor` shows where the `tls` and `dns` pieces stand, and asks the configured DNS provider to check its credential and its access to the approval host's zone, so a wrong token shows there and not at the first certificate order. `vault-gate tighten tls` or `vault-gate tighten dns` moves a piece a step up.
 
+Every TLS connection vault-gate accepts or makes itself prefers the hybrid post-quantum key exchange X25519MLKEM768, and falls back to X25519 or TLS 1.2 with a peer that lacks it. Behind a reverse proxy, the proxy decides what browsers get.
+
 ## Choosing a TLS source
 
 | `tls.source` | Use it when | Posture |

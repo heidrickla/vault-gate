@@ -33,3 +33,13 @@ strip = true
 # Digests run over whole audit logs and payloads in tests too; unoptimised they take minutes.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# The password hash, for the same reason.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+# Its audit test reads a gigabyte byte by byte; overflow checks and debug assertions stay on.
+[profile.dev.package.gate-core]
+opt-level = 1

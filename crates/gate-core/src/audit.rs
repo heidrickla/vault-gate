@@ -926,8 +926,12 @@ mod tests {
         f.set_len(len + (1 << 30)).unwrap();
         (&f).write_all(b"\n").unwrap();
         a.log("approve", "alice", None, json!({})).unwrap();
-        assert_eq!(a.verify().unwrap(), 2);
-        assert_eq!(a.tail(1).unwrap()[0].event, "approve");
+        // Each reads the whole gigabyte, so at once.
+        std::thread::scope(|scope| {
+            let newest = scope.spawn(|| a.tail(1).unwrap());
+            assert_eq!(a.verify().unwrap(), 2);
+            assert_eq!(newest.join().unwrap()[0].event, "approve");
+        });
     }
 
     #[test]

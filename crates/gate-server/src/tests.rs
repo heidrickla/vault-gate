@@ -109,16 +109,18 @@ fn answer(claim_challenge: &str, approver: &str) -> Value {
     json!({ "answer": claim_challenge, "approver": approver })
 }
 
-/// Seconds the test clock runs ahead of the real one, shared by the store, the fakes and the app.
-type Ahead = Arc<AtomicU64>;
+/// The store, app and fakes share one timestamp. Only H::advance moves it, so even
+/// a slow request can exercise the last second before an approval expires.
+const START: u64 = 1_800_000_000;
+type TestTime = Arc<AtomicU64>;
 
-fn now_of(ahead: &Ahead) -> u64 {
-    gate_core::now() + ahead.load(Ordering::SeqCst)
+fn now_of(time: &TestTime) -> u64 {
+    time.load(Ordering::SeqCst)
 }
 
 struct FakeMethod {
     kind: MethodKind,
-    ahead: Ahead,
+    time: TestTime,
     enrolled: Mutex<Vec<String>>,
     /// Bumped by `reenroll`: each approver's credentials are then new ones.
     epoch: AtomicUsize,
@@ -131,10 +133,10 @@ struct FakeMethod {
 }
 
 impl FakeMethod {
-    fn new(kind: MethodKind, who: &[&str], ahead: &Ahead) -> Arc<Self> {
+    fn new(kind: MethodKind, who: &[&str], time: &TestTime) -> Arc<Self> {
         Arc::new(Self {
             kind,
-            ahead: ahead.clone(),
+            time: time.clone(),
             enrolled: Mutex::new(who.iter().map(|s| s.to_string()).collect()),
             epoch: AtomicUsize::new(0),
             gate: (Mutex::new((false, 0)), std::sync::Condvar::new()),
@@ -253,7 +255,7 @@ impl Method for FakeMethod {
         state: &Value,
         proof: &Value,
     ) -> Result<String> {
-        check_proof(now_of(&self.ahead), claim, state, proof, approver)
+        check_proof(now_of(&self.time), claim, state, proof, approver)
     }
     fn enroll_begin(&self, approver: &str, _label: &str) -> Result<(Value, Value)> {
         Ok((
@@ -311,6 +313,7 @@ impl Method for FakeMethod {
 
 #[derive(Default)]
 struct FakeExecutor {
+    time: TestTime,
     calls: AtomicUsize,
     /// A store the run makes refuse writes as it ends, so the record of its end fails to write.
     seal: Mutex<Option<Arc<Store>>>,
@@ -351,7 +354,7 @@ impl Executor for FakeExecutor {
                 Outcome {
                     exit: None,
                     summary: "1 value returned".into(),
-                    finished: gate_core::now(),
+                    finished: now_of(&self.time),
                 },
             )
         });
@@ -371,7 +374,7 @@ type Filed = (Request, BTreeMap<String, Vec<u8>>);
 
 #[derive(Default)]
 struct FakeRoot {
-    ahead: Ahead,
+    time: TestTime,
     filed: Mutex<Vec<Filed>>,
     bundles: Mutex<Vec<ApprovalBundle>>,
     withdrawn: Mutex<Vec<String>>,
@@ -424,7 +427,7 @@ impl RootRunner for FakeRoot {
             return Err(Error::Refused("the claim is for other content".into()));
         }
         check_proof(
-            now_of(&self.ahead),
+            now_of(&self.time),
             &b.claim,
             &b.state,
             &b.proof,
@@ -439,7 +442,7 @@ impl RootRunner for FakeRoot {
     }
     fn reject(&self, request_id: &str, b: &ApprovalBundle) -> Result<()> {
         check_proof(
-            now_of(&self.ahead),
+            now_of(&self.time),
             &b.claim,
             &b.state,
             &b.proof,
@@ -478,14 +481,14 @@ impl RootRunner for FakeRoot {
                 } else {
                     "exit 0".into()
                 },
-                finished: gate_core::now(),
+                finished: now_of(&self.time),
             }),
             delivery: done.then(|| {
                 if self.expired.lock().unwrap().iter().any(|e| e == request_id) {
                     Delivery::Expired
                 } else if kept {
                     Delivery::Ready {
-                        until: now_of(&self.ahead) + 3600,
+                        until: now_of(&self.time) + 3600,
                         holder: HELD_BY_ROOT_HELPER.into(),
                     }
                 } else {
@@ -510,7 +513,7 @@ type Built = (
     Arc<FakeRoot>,
     Arc<Mutex<Vec<Notice>>>,
     Arc<FakeMethod>,
-    Ahead,
+    TestTime,
 );
 
 struct H {
@@ -521,7 +524,7 @@ struct H {
     root: Arc<FakeRoot>,
     notices: Arc<Mutex<Vec<Notice>>>,
     totp: Arc<FakeMethod>,
-    ahead: Ahead,
+    time: TestTime,
 }
 
 const LOCAL: &str = "127.0.0.1:40000";
@@ -539,21 +542,24 @@ fn config(dir: &std::path::Path) -> Config {
 
 fn deps(cfg: Config, passkey: &[&str]) -> Built {
     std::fs::create_dir_all(&cfg.paths.state_dir).unwrap();
-    let exec = Arc::new(FakeExecutor::default());
-    let ahead = Ahead::default();
+    let time = Arc::new(AtomicU64::new(START));
+    let exec = Arc::new(FakeExecutor {
+        time: time.clone(),
+        ..FakeExecutor::default()
+    });
     let root = Arc::new(FakeRoot {
-        ahead: ahead.clone(),
+        time: time.clone(),
         ..FakeRoot::default()
     });
     let notices = Arc::new(Mutex::new(Vec::new()));
     let n = notices.clone();
-    let totp = FakeMethod::new(MethodKind::Totp, &[], &ahead);
+    let totp = FakeMethod::new(MethodKind::Totp, &[], &time);
     let methods: Vec<Arc<dyn Method>> = vec![
-        FakeMethod::new(MethodKind::Click, &["alice", "bob"], &ahead),
+        FakeMethod::new(MethodKind::Click, &["alice", "bob"], &time),
         totp.clone(),
-        FakeMethod::new(MethodKind::Passkey, passkey, &ahead),
+        FakeMethod::new(MethodKind::Passkey, passkey, &time),
     ];
-    let clock = ahead.clone();
+    let clock = time.clone();
     let d = Deps {
         catalogue: Arc::new(RwLock::new(Catalogue::parse(CATALOGUE).unwrap())),
         store: Arc::new(
@@ -596,7 +602,7 @@ fn deps(cfg: Config, passkey: &[&str]) -> Built {
         dns_pin: None,
         cfg,
     };
-    (d, exec, root, notices, totp, ahead)
+    (d, exec, root, notices, totp, time)
 }
 
 fn harness_with(tweak: impl FnOnce(&mut Config), passkey: &[&str]) -> H {
@@ -604,7 +610,7 @@ fn harness_with(tweak: impl FnOnce(&mut Config), passkey: &[&str]) -> H {
     let mut cfg = config(dir.path());
     cfg.root_runs.enabled = true;
     tweak(&mut cfg);
-    let (d, exec, root, notices, totp, ahead) = deps(cfg, passkey);
+    let (d, exec, root, notices, totp, time) = deps(cfg, passkey);
     let app = App::new(d).unwrap();
     let router = wrap(full_routes(), app.clone(), ListenerInfo::default());
     H {
@@ -615,7 +621,7 @@ fn harness_with(tweak: impl FnOnce(&mut Config), passkey: &[&str]) -> H {
         root,
         notices,
         totp,
-        ahead,
+        time,
     }
 }
 
@@ -628,7 +634,7 @@ fn harness_pinned(holds: Arc<std::sync::atomic::AtomicBool>) -> H {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = config(dir.path());
     cfg.root_runs.enabled = true;
-    let (mut d, exec, root, notices, totp, ahead) = deps(cfg, &["alice", "bob"]);
+    let (mut d, exec, root, notices, totp, time) = deps(cfg, &["alice", "bob"]);
     d.dns_pin = Some(Arc::new(move || {
         if holds.load(Ordering::SeqCst) {
             Ok(())
@@ -648,7 +654,7 @@ fn harness_pinned(holds: Arc<std::sync::atomic::AtomicBool>) -> H {
         root,
         notices,
         totp,
-        ahead,
+        time,
     }
 }
 
@@ -815,7 +821,7 @@ impl H {
 
     /// Move the clock of the store, the app and the fakes on.
     fn advance(&self, secs: u64) {
-        self.ahead.fetch_add(secs, Ordering::SeqCst);
+        self.time.fetch_add(secs, Ordering::SeqCst);
     }
 
     fn events(&self) -> Vec<String> {
@@ -1312,7 +1318,7 @@ async fn wrong_proof_changed_digest_and_expired_claim_are_refused() {
         .get_mut(&nonce)
         .unwrap()
         .claim
-        .expiry = gate_core::now() - gate_core::challenge::SKEW_SECS - 10;
+        .expiry = h.app.now() - gate_core::challenge::SKEW_SECS - 10;
     let r = h.finish(&id, &nonce, answer(&ch, "alice")).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     assert!(
@@ -1500,10 +1506,11 @@ async fn reuse_window_and_auto() {
         StatusCode::OK
     );
     assert_eq!(h.result(&first, 10).await["state"], "done");
-    // The same call inside the window is approved without a person.
+    // Reuse in the last second must not start a second window.
+    h.advance(15 * 60 - 1);
     let second = h.file(body.clone()).await;
     assert_eq!(second.status, StatusCode::CREATED);
-    assert_ne!(second.json()["state"], "pending");
+    assert_eq!(second.json()["state"], "approved");
     let id2 = second.json()["id"].as_str().unwrap().to_string();
     let res = h.result(&id2, 10).await;
     assert_eq!(res["state"], "done");
@@ -1512,9 +1519,8 @@ async fn reuse_window_and_auto() {
         h.audit_events()
             .contains(&("approve".into(), "reuse".into()))
     );
-    // A reuse-approved request does not itself start a window: once the person's approval is
-    // older than the window, nothing is reused.
-    h.advance(15 * 60);
+    // The original approval expires at this exact second.
+    h.advance(1);
     assert_eq!(h.file(body).await.json()["state"], "pending");
     // Other arguments are another call.
     let other = h
@@ -2442,8 +2448,7 @@ async fn delivery_says_where_the_output_is() {
     let late = h.file_ok(get_secret("gitlab")).await;
     h.approve(&late, "alice", "click").await;
     h.wait_finished(&late).await;
-    h.app
-        .purge(gate_core::now() + crate::app::OUTPUT_KEEP_SECS + 1);
+    h.app.purge(h.app.now() + crate::app::OUTPUT_KEEP_SECS + 1);
     let r = h.result(&late, 0).await;
     assert_eq!(
         (&r["output"], &r["delivery"]),
@@ -3092,9 +3097,11 @@ async fn a_reuse_grant_is_the_quorum_that_made_it() {
     assert_eq!(by, ["alice", "bob"]);
     assert_eq!(grant.at, stored.approvals[1].at);
     assert_eq!(grant.until, grant.at + 15 * 60);
-    // Timed from bob's approval, not alice's.
+    // The window starts when Bob completes the quorum.
+    assert_eq!(grant.at, START + 600);
     h.advance(15 * 60 - 1);
-    assert_ne!(h.file(body.clone()).await.json()["state"], "pending");
+    assert_eq!(h.app.now() + 1, grant.until);
+    assert_eq!(h.file(body.clone()).await.json()["state"], "approved");
     // Alice revoked her TOTP and enrolled a new one: her approval no longer stands.
     h.totp.reenroll();
     assert_eq!(h.file(body.clone()).await.json()["state"], "pending");
@@ -3366,7 +3373,7 @@ async fn the_verdict_of_whoever_ran_it_stands() {
         Outcome {
             exit: Some(0),
             summary: "killed at the 300 s timeout".into(),
-            finished: gate_core::now(),
+            finished: h.app.now(),
         },
     ));
     let id = h.file_ok(get_secret("github")).await;
